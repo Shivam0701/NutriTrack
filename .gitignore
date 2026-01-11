@@ -1,0 +1,60 @@
+# ========================
+# Node.js / React / Vite
+# ========================
+node_modules/
+dist/
+build/
+.cache/
+.vite/
+
+# ========================
+# Environment Variables
+# ========================
+.env
+.env.local
+.env.development.local
+.env.test.local
+.env.production.local
+
+# ========================
+# Logs
+# ========================
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+pnpm-debug.log*
+logs/
+*.log
+
+# ========================
+# OS Files
+# ========================
+.DS_Store
+Thumbs.db
+
+# ========================
+# Editor / IDE
+# ========================
+.vscode/
+.idea/
+*.swp
+
+# ========================
+# Backend Specific
+# ========================
+uploads/
+coverage/
+
+# ========================
+# Database / Secrets
+# ========================
+*.sqlite
+*.db
+*.pem
+*.key
+
+# ========================
+# Misc
+# ========================
+*.tgz
+*.zip
