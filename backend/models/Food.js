@@ -43,9 +43,18 @@ const foodSchema = new mongoose.Schema({
     type: Number,
     default: 0
   },
+  servingSize: {
+    type: Number,
+    default: 100
+  },
+  usdaId: {
+    type: Number,
+    index: true,
+    sparse: true
+  },
   source: {
     type: String,
-    enum: ['MANUAL', 'API'],
+    enum: ['MANUAL', 'API', 'USDA'],
     default: 'MANUAL'
   },
   isActive: {

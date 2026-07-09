@@ -54,6 +54,14 @@ coverage/
 *.key
 
 # ========================
+# Project Specific
+# ========================
+backend.log
+frontend.log
+.backend.pid
+.frontend.pid
+
+# ========================
 # Misc
 # ========================
 *.tgz

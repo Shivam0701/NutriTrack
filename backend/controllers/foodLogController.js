@@ -6,23 +6,30 @@ export const createFoodLog = async (req, res) => {
   try {
     const { foodId, quantity, unit, date } = req.body;
 
-    if (!foodId || !quantity) {
-      return res.status(400).json({ message: 'Food ID and quantity are required' });
+    if (!foodId || !quantity || quantity <= 0) {
+      return res.status(400).json({ message: 'Valid food ID and quantity are required' });
     }
 
-    const food = await Food.findById(foodId);
+    const food = await Food.findOne({ _id: foodId, isActive: true });
     if (!food) {
       return res.status(404).json({ message: 'Food not found' });
     }
 
-    const nutrition = calculateNutritionForFood(food, quantity);
+    // Convert pieces to grams using per-piece serving size
+    const selectedUnit = unit || 'grams';
+    let actualGrams = quantity;
+    if (selectedUnit === 'pieces') {
+      actualGrams = quantity * (food.servingSize || 100);
+    }
+
+    const nutrition = calculateNutritionForFood(food, actualGrams);
 
     const foodLog = await FoodLog.create({
       user: req.user._id,
       food: foodId,
       foodName: food.name,
       quantity,
-      unit: unit || 'grams',
+      unit: selectedUnit,
       date: date ? new Date(date) : new Date(),
       ...nutrition
     });
@@ -51,7 +58,8 @@ export const getUserFoodLogs = async (req, res) => {
 
     const foodLogs = await FoodLog.find(query)
       .populate('food', 'name')
-      .sort({ date: -1 });
+      .sort({ date: -1 })
+      .lean();
 
     res.json(foodLogs);
   } catch (error) {
@@ -63,45 +71,102 @@ export const getDailyStats = async (req, res) => {
   try {
     const { date } = req.query;
     const targetDate = date ? new Date(date) : new Date();
-    
+
     const startDate = new Date(targetDate);
     startDate.setHours(0, 0, 0, 0);
     const endDate = new Date(targetDate);
     endDate.setHours(23, 59, 59, 999);
 
-    const foodLogs = await FoodLog.find({
-      user: req.user._id,
-      date: { $gte: startDate, $lte: endDate }
-    });
+    const result = await FoodLog.aggregate([
+      {
+        $match: {
+          user: req.user._id,
+          date: { $gte: startDate, $lte: endDate }
+        }
+      },
+      {
+        $group: {
+          _id: null,
+          calories: { $sum: '$calories' },
+          protein: { $sum: '$protein' },
+          carbs: { $sum: '$carbs' },
+          fat: { $sum: '$fat' },
+          fiber: { $sum: '$fiber' },
+          sugar: { $sum: '$sugar' },
+          sodium: { $sum: '$sodium' },
+          count: { $sum: 1 }
+        }
+      }
+    ]);
 
-    const stats = foodLogs.reduce((acc, log) => {
-      acc.calories += log.calories;
-      acc.protein += log.protein;
-      acc.carbs += log.carbs;
-      acc.fat += log.fat;
-      acc.fiber += log.fiber || 0;
-      acc.sugar += log.sugar || 0;
-      acc.sodium += log.sodium || 0;
-      return acc;
-    }, {
-      calories: 0,
-      protein: 0,
-      carbs: 0,
-      fat: 0,
-      fiber: 0,
-      sugar: 0,
-      sodium: 0
-    });
+    const stats = result[0] || {
+      calories: 0, protein: 0, carbs: 0, fat: 0,
+      fiber: 0, sugar: 0, sodium: 0, count: 0
+    };
+    delete stats._id;
 
-    stats.protein = Math.round(stats.protein * 10) / 10;
-    stats.carbs = Math.round(stats.carbs * 10) / 10;
-    stats.fat = Math.round(stats.fat * 10) / 10;
-    stats.fiber = Math.round(stats.fiber * 10) / 10;
-    stats.sugar = Math.round(stats.sugar * 10) / 10;
-    stats.sodium = Math.round(stats.sodium * 10) / 10;
+    // Round values
+    Object.keys(stats).forEach(key => {
+      if (key !== 'count') stats[key] = Math.round(stats[key] * 10) / 10;
+    });
     stats.calories = Math.round(stats.calories);
 
     res.json(stats);
+  } catch (error) {
+    res.status(500).json({ message: error.message });
+  }
+};
+
+export const getWeeklyTrends = async (req, res) => {
+  try {
+    const days = parseInt(req.query.days) || 7;
+    const endDate = new Date();
+    endDate.setHours(23, 59, 59, 999);
+    const startDate = new Date();
+    startDate.setDate(startDate.getDate() - (days - 1));
+    startDate.setHours(0, 0, 0, 0);
+
+    const result = await FoodLog.aggregate([
+      {
+        $match: {
+          user: req.user._id,
+          date: { $gte: startDate, $lte: endDate }
+        }
+      },
+      {
+        $group: {
+          _id: {
+            $dateToString: { format: '%Y-%m-%d', date: '$date' }
+          },
+          calories: { $sum: '$calories' },
+          protein: { $sum: '$protein' },
+          carbs: { $sum: '$carbs' },
+          fat: { $sum: '$fat' }
+        }
+      },
+      { $sort: { _id: 1 } }
+    ]);
+
+    // Fill in missing days with zeros
+    const trendsMap = {};
+    result.forEach(r => { trendsMap[r._id] = r; });
+
+    const trends = [];
+    for (let i = 0; i < days; i++) {
+      const d = new Date(startDate);
+      d.setDate(d.getDate() + i);
+      const key = d.toISOString().split('T')[0];
+      trends.push({
+        date: key,
+        day: d.toLocaleDateString('en-US', { weekday: 'short' }),
+        calories: Math.round(trendsMap[key]?.calories || 0),
+        protein: Math.round((trendsMap[key]?.protein || 0) * 10) / 10,
+        carbs: Math.round((trendsMap[key]?.carbs || 0) * 10) / 10,
+        fat: Math.round((trendsMap[key]?.fat || 0) * 10) / 10
+      });
+    }
+
+    res.json(trends);
   } catch (error) {
     res.status(500).json({ message: error.message });
   }
@@ -126,4 +191,3 @@ export const deleteFoodLog = async (req, res) => {
     res.status(500).json({ message: error.message });
   }
 };
-
